@@ -1,0 +1,28 @@
+name: Build
+
+# Builds NightShift.exe from the repository sources on a GitHub-hosted Windows machine.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force build | Out-Null
+          .\Source\Build.ps1 -Out "$PWD\build\NightShift.exe"
+
+      - name: Show hash
+        shell: powershell
+        run: Get-FileHash build\NightShift.exe -Algorithm SHA256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NightShift
+          path: build/NightShift.exe
