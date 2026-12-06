@@ -44,6 +44,13 @@ namespace NightShift
         // Overridable so tests can point at a fake Steam folder.
         public static string PathOverride = null;
 
+        public static bool Installed()
+        {
+            if (PathOverride != null) return true;
+            using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam"))
+                return key != null && key.GetValue("SteamPath") is string;
+        }
+
         static string SteamPath()
         {
             if (PathOverride != null) return PathOverride;
@@ -56,7 +63,7 @@ namespace NightShift
         }
 
         // Steam keeps these files open, so they are opened with shared access.
-        static string ReadShared(string file)
+        internal static string ReadShared(string file)
         {
             using (var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             using (var reader = new StreamReader(stream, Encoding.UTF8))
@@ -212,18 +219,41 @@ namespace NightShift
             string phase = null, stage;
             if (!paused && flag(running, active.Id) && log.Stage.TryGetValue(active.Id, out stage) && !stage.Contains("Downloading"))
             {
-                if (stage.Contains("Verifying") || stage.Contains("Validating")) phase = "Dosyalar doğrulanıyor";
-                else if (stage.Contains("Staging") || stage.Contains("Committing")) phase = "Dosyalar kuruluyor";
+                if (stage.Contains("Verifying") || stage.Contains("Validating")) phase = "verifying";
+                else if (stage.Contains("Staging") || stage.Contains("Committing")) phase = "installing";
             }
 
             return new Progress { Phase = phase, Id = active.Id, Name = active.Name, Ratio = done / active.Total, Total = active.Total, Paused = paused };
         }
 
+        // Reads every supported launcher. A launcher that is installed but cannot be read makes
+        // the whole read fail: a failed read must never look like "nothing left to download".
         public static SteamData Read()
         {
-            List<SteamApp> apps = ReadApps();
-            List<SteamApp> pending = apps.Where(a => a.Pending).ToList();
-            return new SteamData { Apps = apps, Pending = pending, Progress = ReadProgress(pending) };
-        }
-    }
+            var apps = new List<SteamApp>();
+            var pending = new List<SteamApp>();
+            Progress progress = null;
+            bool any = false;
+
+            if (Installed())
+            {
+                any = true;
+                List<SteamApp> steamApps = ReadApps();
+                List<SteamApp> steamPending = steamApps.Where(a => a.Pending).ToList();
+                apps.AddRange(steamApps);
+                pending.AddRange(steamPending);
+                progress = ReadProgress(steamPending);
+            }
+            if (Epic.Present())
+            {
+                any = true;
+                Progress epicProgress;
+                List<SteamApp> epicApps = Epic.Read(out epicProgress);
+                apps.AddRange(epicApps);
+                pending.AddRange(epicApps.Where(a => a.Pending));
+                if (progress == null) progress = epicProgress;
+            }
+            if (!any) throw new InvalidOperationException("No supported launcher found");
+            return new SteamData { Apps = apps, Pending = pending, Progress = progress };
+        }    }
 }

@@ -42,7 +42,7 @@
  </Border>
  <Border x:Name="Root" Background="Transparent" BorderThickness="2" BorderBrush="Transparent" CornerRadius="22" Padding="24,22">
   <StackPanel>
-   <TextBlock x:Name="WarnTitle" Foreground="#F5F3FF" FontSize="19" FontWeight="SemiBold" TextAlignment="Center"/>
+   <TextBlock x:Name="WarnTitle" TextWrapping="Wrap" Foreground="#F5F3FF" FontSize="19" FontWeight="SemiBold" TextAlignment="Center"/>
    <TextBlock x:Name="WarnInfo" Foreground="#9D93C0" FontSize="12.5" TextAlignment="Center" Margin="0,4,0,0"/>
    <Grid Width="188" Height="188" Margin="0,20,0,22">
     <Ellipse Stroke="#2A2147" StrokeThickness="12"/>

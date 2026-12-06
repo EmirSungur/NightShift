@@ -12,6 +12,7 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Markup;
 using System.Windows.Media;
@@ -29,6 +30,7 @@ namespace NightShift
     {
         public string Action = "shutdown";
         public int Delay = 3;
+        public string Language = T.Default();
 
         static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NightShift");
         static readonly string FilePath = Path.Combine(Folder, "ayarlar.json");
@@ -42,6 +44,8 @@ namespace NightShift
                 string json = File.ReadAllText(FilePath);
                 string action = Regex.Match(json, "\"Action\"\\s*:\\s*\"(\\w+)\"").Groups[1].Value;
                 if (action == "shutdown" || action == "sleep") settings.Action = action;
+                string language = Regex.Match(json, "\"Language\"\\s*:\\s*\"(\\w+)\"").Groups[1].Value;
+                if (Array.IndexOf(T.Codes, language) >= 0) settings.Language = language;
                 string delay = Regex.Match(json, "\"Delay\"\\s*:\\s*(\\d+)").Groups[1].Value;
                 // Values saved by older versions map to the nearest current option.
                 if (delay == "1") settings.Delay = 1;
@@ -59,7 +63,7 @@ namespace NightShift
             try
             {
                 Directory.CreateDirectory(Folder);
-                File.WriteAllText(FilePath, "{\r\n    \"Action\": \"" + Action + "\",\r\n    \"Delay\": " + Delay + "\r\n}\r\n", Encoding.UTF8);
+                File.WriteAllText(FilePath, "{\r\n    \"Action\": \"" + Action + "\",\r\n    \"Delay\": " + Delay + ",\r\n    \"Language\": \"" + Language + "\"\r\n}\r\n", Encoding.UTF8);
             }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
@@ -105,6 +109,10 @@ namespace NightShift
         readonly Ellipse head;
         readonly TextBlock percent, gameName, sizeLine, info, queueTitle, queueTotal, status;
         readonly Border infoBox, queueBadge;
+        readonly TextBlock queueLabel, whenLabel, delayLabel;
+        readonly Button langButton;
+        readonly Popup langPopup;
+        SteamData lastData;
         readonly RadioButton shutdownChoice, sleepChoice;
 
         // Countdown window
@@ -204,6 +212,11 @@ namespace NightShift
             sleepChoice = Find<RadioButton>(form, "SleepChoice");
             mainButton = Find<Button>(form, "MainButton");
             status = Find<TextBlock>(form, "Status");
+            queueLabel = Find<TextBlock>(form, "QueueLabel");
+            whenLabel = Find<TextBlock>(form, "WhenLabel");
+            delayLabel = Find<TextBlock>(form, "DelayLabel");
+            langButton = Find<Button>(form, "LangButton");
+            langPopup = Find<Popup>(form, "LangPopup");
 
             warnTitle = Find<TextBlock>(warn, "WarnTitle");
             warnInfo = Find<TextBlock>(warn, "WarnInfo");
@@ -223,6 +236,7 @@ namespace NightShift
 
             Animate(true);
             WireEvents();
+            ApplyLanguage();
             SetMainButton(false);
             SetStatus("", Muted);
             UpdateView(null);
@@ -291,6 +305,21 @@ namespace NightShift
                 Find<RadioButton>(form, "D" + value).Checked += (s, e) => { config.Delay = value; config.Save(); };
             }
 
+            langButton.Click += (s, e) => langPopup.IsOpen = !langPopup.IsOpen;
+            for (int i = 0; i < T.Codes.Length; i++)
+            {
+                string code = T.Codes[i];
+                var item = Find<Button>(form, "Lang" + code.ToUpperInvariant());
+                item.Content = T.Names[i];
+                item.Click += (s, e) =>
+                {
+                    langPopup.IsOpen = false;
+                    config.Language = code;
+                    config.Save();
+                    ApplyLanguage();
+                };
+            }
+
             cancelButton.Click += (s, e) => ResetWatch("", Muted);
             nowButton.Click += (s, e) => FinalAction();
             // Alt+F4 must not destroy the countdown window; it counts as "stop".
@@ -300,13 +329,39 @@ namespace NightShift
             timer.Tick += (s, e) => Tick();
 
             // The ring fills from zero once the window is on screen.
-            if (target > 0) percent.Text = "%0";
+            if (target > 0) percent.Text = Pct(0);
             form.ContentRendered += (s, e) =>
             {
                 filling = true;
                 fillClock.Start();
                 CompositionTarget.Rendering += FillStep;
             };
+        }
+
+        // Sets every text of both windows in the chosen language.
+        void ApplyLanguage()
+        {
+            T.Language = config.Language;
+            queueLabel.Text = T.Get("queue");
+            whenLabel.Text = T.Get("when");
+            delayLabel.Text = T.Get("delay");
+            shutdownChoice.Content = T.Get("shutdown");
+            sleepChoice.Content = T.Get("sleep");
+            foreach (int minutes in new[] { 1, 3, 5 })
+                Find<RadioButton>(form, "D" + minutes).Content = T.F("minutes", minutes);
+            closeButton.ToolTip = T.Get("close");
+            minButton.ToolTip = T.Get("minimize");
+            langButton.ToolTip = T.Get("language");
+            langButton.Content = config.Language.ToUpperInvariant();
+            for (int i = 0; i < T.Codes.Length; i++)
+                Find<Button>(form, "Lang" + T.Codes[i].ToUpperInvariant()).Background = Paint(T.Codes[i] == config.Language ? Violet : "#2A2147");
+            cancelButton.Content = T.Get("stop");
+            SetMainButton(watching);
+            SetWarnTexts();
+            if (deadline == null) SetStatus("", Muted);
+            queueKey = null;
+            if (lastData != null) ShowDownload(lastData.Pending, lastData.Progress);
+            else ShowDownload(new List<SteamApp>(), null);
         }
 
         void Choose(string action)
@@ -398,14 +453,19 @@ namespace NightShift
             DrawRing(target * eased);
             if (target > 0)
             {
-                percent.Text = "%" + Math.Floor(100 * target * eased).ToString("N0");
+                percent.Text = Pct(100 * target * eased);
                 SetPercentColor(100 * target * eased);
             }
         }
 
         static string Gigabytes(double bytes)
         {
-            return (bytes / (1024d * 1024 * 1024)).ToString("N1");
+            return (bytes / (1024d * 1024 * 1024)).ToString("N1", T.Culture);
+        }
+
+        static string Pct(double value)
+        {
+            return T.F("pct", Math.Floor(value).ToString("N0", T.Culture));
         }
 
         static double Left(SteamApp app)
@@ -423,17 +483,17 @@ namespace NightShift
             queue.Children.Clear();
 
             double total = games.Sum(g => Left(g));
-            queueTotal.Text = total > 0 ? "Toplam " + Gigabytes(total) + " GB" : "";
+            queueTotal.Text = total > 0 ? T.F("total", Gigabytes(total)) : "";
 
             foreach (SteamApp game in games.Take(3))
             {
                 double ratio = game.Total > 0 && game.Done > 0 ? (double)game.Done / game.Total : 0;
-                string detail = game.Total <= 0 ? "Sırada"
-                    : ratio > 0 ? Gigabytes(Left(game)) + " GB kaldı"
-                    : Gigabytes(Left(game)) + " GB";
+                string detail = game.Total <= 0 ? T.Get("queued")
+                    : ratio > 0 ? T.F("left", Gigabytes(Left(game)))
+                    : T.F("gb", Gigabytes(Left(game)));
                 queue.Children.Add(QueueCard(game.Name, detail, ratio));
             }
-            if (games.Count == 0) queue.Children.Add(QueueCard("Sırada indirme yok", "", 0));
+            if (games.Count == 0) queue.Children.Add(QueueCard(T.Get("queueEmpty"), "", 0));
         }
 
         // The part of the card border from top centre, clockwise, covering `ratio`.
@@ -489,7 +549,7 @@ namespace NightShift
             if (detail.Length == 0) texts.Children[1].Visibility = Visibility.Collapsed;
             if (ratio <= 0) return card;
 
-            ((TextBlock)dock.Children[0]).Text = "%" + Math.Floor(100 * ratio).ToString("N0");
+            ((TextBlock)dock.Children[0]).Text = Pct(100 * ratio);
             List<Point> points = FramePoints(344, 54, 12, ratio);
             foreach (var layer in new[] { new[] { 7, 0.25 }, new[] { 2, 1.0 } })
             {
@@ -552,6 +612,7 @@ namespace NightShift
 
         void ShowDownload(List<SteamApp> pending, Progress progress)
         {
+            lastData = new SteamData { Pending = pending, Progress = progress };
             sizeLine.Visibility = Visibility.Collapsed;
             double ratio = 0;
             if (progress != null)
@@ -562,26 +623,26 @@ namespace NightShift
                 ratio = Math.Max(progress.Ratio, previous);
                 shown[progress.Id] = ratio;
                 gameName.Text = Title(progress.Name);
-                percent.Text = "%" + Math.Floor(100 * ratio).ToString("N0");
+                percent.Text = Pct(100 * ratio);
                 SetPercentColor(Math.Floor(100 * ratio));
-                sizeLine.Text = Gigabytes(ratio * progress.Total) + " / " + Gigabytes(progress.Total) + " GB";
+                sizeLine.Text = T.F("gb", Gigabytes(ratio * progress.Total) + " / " + Gigabytes(progress.Total));
                 sizeLine.Visibility = Visibility.Visible;
                 // Only a pause is a warning; a disk phase is normal work.
-                SetInfo(progress.Paused ? "İndirme duraklatıldı" : progress.Phase ?? "", progress.Paused);
+                SetInfo(progress.Paused ? T.Get("paused") : progress.Phase != null ? T.Get(progress.Phase) : "", progress.Paused);
             }
             else if (pending.Count > 0)
             {
                 gameName.Text = Title(pending[0].Name);
                 percent.Text = "...";
                 percent.Foreground = Paint(White);
-                SetInfo("Sırada bekliyor", false);
+                SetInfo(T.Get("waiting"), false);
             }
             else
             {
-                gameName.Text = "Bekleyen indirme yok";
+                gameName.Text = T.Get("nothing");
                 percent.Text = "–";
                 percent.Foreground = Paint(White);
-                SetInfo("Lütfen bir indirme başlatın", false);
+                SetInfo(T.Get("startDownload"), false);
             }
             SetRing(ratio);
             string top = progress != null ? progress.Id : pending.Count > 0 ? pending[0].Id : null;
@@ -590,7 +651,7 @@ namespace NightShift
 
         void SetMainButton(bool on)
         {
-            mainButton.Content = on ? "Durdur" : "Başlat";
+            mainButton.Content = on ? T.Get("stop") : T.Get("start");
             mainButton.Background = Paint(on ? Red : Violet);
             Tint(mainButton, Rgb(on ? Red : Violet));
         }
@@ -609,7 +670,7 @@ namespace NightShift
         void FinalAction()
         {
             string action = config.Action;
-            ResetWatch("İndirme tamamlandı.", Muted);
+            ResetWatch(T.Get("finished"), Muted);
             PowerOff(action == "sleep");
         }
 
@@ -658,17 +719,22 @@ namespace NightShift
             int left = Math.Max(0, (int)Math.Ceiling((deadline.Value - DateTime.Now).TotalSeconds));
             clock.Text = (left / 60).ToString("00") + ":" + (left % 60).ToString("00");
             SmoothRing();
-            SetStatus((config.Action == "sleep" ? "Uykuya " : "Kapanmaya ") + clock.Text + " kaldı", Tiffany);
+            SetStatus(T.F(config.Action == "sleep" ? "sleepIn" : "shutdownIn", clock.Text), Tiffany);
             return left;
+        }
+
+        void SetWarnTexts()
+        {
+            bool sleep = config.Action == "sleep";
+            warnTitle.Text = T.Get(sleep ? "warnSleep" : "warnShutdown");
+            warnInfo.Text = T.Get("warnInfo");
+            nowButton.Content = T.Get(sleep ? "nowSleep" : "nowShutdown");
         }
 
         void StartCountdown()
         {
             deadline = DateTime.Now.AddMinutes(config.Delay);
-            bool sleep = config.Action == "sleep";
-            warnTitle.Text = sleep ? "Bilgisayarınız uyku moduna geçecek" : "Bilgisayarınız kapanacak";
-            warnInfo.Text = "İndirmeleriniz tamamlandı";
-            nowButton.Content = sleep ? "Şimdi uykuya al" : "Şimdi kapat";
+            SetWarnTexts();
             UpdateClock();
             warn.Show();
             warn.Activate();
@@ -699,7 +765,7 @@ namespace NightShift
         void ReadFailed()
         {
             clear = 0;
-            SetStatus("Tekrar deneniyor, lütfen bekleyin.", Tiffany);
+            SetStatus(T.Get("retry"), Tiffany);
         }
 
         void UpdateView(SteamData data)
@@ -725,22 +791,22 @@ namespace NightShift
             // A cancelled or removed download must not count as finished.
             if (!data.Apps.Any(a => a.Installed && tracked.Contains(a.Id)))
             {
-                ResetWatch("İndirme iptal edildi.", Tiffany);
+                ResetWatch(T.Get("cancelled"), Tiffany);
                 return;
             }
 
             if (deadline != null) return;
             clear++;
-            SetStatus("Kontrol ediliyor...", Soft);
+            SetStatus(T.Get("checking"), Soft);
             if (clear >= 3) StartCountdown();
         }
 
         void StartWatch()
         {
             List<SteamApp> apps;
-            try { apps = Steam.ReadApps(); }
-            catch (Exception) { SetStatus("Steam'e ulaşılamadı.", Tiffany); return; }
-            if (!apps.Any(a => a.Pending)) { SetStatus("Lütfen önce bir indirme başlatın.", Tiffany); return; }
+            try { apps = Steam.Read().Apps; }
+            catch (Exception) { SetStatus(T.Get("unreachable"), Tiffany); return; }
+            if (!apps.Any(a => a.Pending)) { SetStatus(T.Get("startFirst"), Tiffany); return; }
             watching = true;
             clear = 0;
             tick = 0;
