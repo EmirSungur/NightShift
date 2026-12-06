@@ -1,4 +1,4 @@
-// NightShift: shuts down or suspends the PC once Steam has finished downloading.
+﻿// NightShift: shuts down or suspends the PC once Steam has finished downloading.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -151,6 +151,15 @@ namespace NightShift
         readonly Border infoBox, queueBadge;
         readonly TextBlock queueLabel, whenLabel, delayLabel;
         readonly Button langButton;
+        readonly Border storeTabs;
+        readonly RadioButton tabSteam, tabEpic;
+        readonly Grid tabGrid;
+        readonly Border tabPill;
+        readonly TranslateTransform tabShift;
+        string pillAt;
+        string view = "steam";
+        bool viewChosen;
+        bool settingTabs;
         readonly Popup langPopup;
         SteamData lastData;
         readonly RadioButton shutdownChoice, sleepChoice;
@@ -273,6 +282,12 @@ namespace NightShift
             delayLabel = Find<TextBlock>(form, "DelayLabel");
             langButton = Find<Button>(form, "LangButton");
             langPopup = Find<Popup>(form, "LangPopup");
+            storeTabs = Find<Border>(form, "StoreTabs");
+            tabSteam = Find<RadioButton>(form, "TabSteam");
+            tabEpic = Find<RadioButton>(form, "TabEpic");
+            tabGrid = Find<Grid>(form, "TabGrid");
+            tabPill = Find<Border>(form, "TabPill");
+            tabShift = Find<TranslateTransform>(form, "TabShift");
 
             latestSwitch = Find<CheckBox>(form, "LatestSwitch");
             latestMinus = Find<RepeatButton>(form, "LatestMinus");
@@ -413,6 +428,10 @@ namespace NightShift
                     ApplyLanguage();
                 };
             }
+
+            tabGrid.SizeChanged += (s, e) => MovePill(false);
+            tabSteam.Checked += (s, e) => ChooseStore("steam");
+            tabEpic.Checked += (s, e) => ChooseStore("epic");
 
             cancelButton.Click += (s, e) => ResetWatch("", Muted);
             nowButton.Click += (s, e) => FinalAction();
@@ -783,6 +802,51 @@ namespace NightShift
             return name.ToUpperInvariant();
         }
 
+        void ChooseStore(string store)
+        {
+            if (settingTabs) return;
+            view = store;
+            viewChosen = true;
+            queueKey = null;
+            if (lastData != null) ShowDownload(lastData);
+        }
+
+        // One tab label: the store name and a small note next to it: the progress of its
+        // active download, or how many downloads are waiting.
+        static void SetTab(RadioButton tab, string name, string note, bool selected, bool active)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+            row.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center });
+            if (note.Length > 0)
+                row.Children.Add(new TextBlock
+                {
+                    Text = note, FontSize = 12, FontWeight = FontWeights.Normal, Margin = new Thickness(8, 1, 0, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Foreground = Paint(selected ? "#BBFFFFFF" : active ? Tiffany : "#6F6699")
+                });
+            tab.Content = row;
+        }
+
+        // The glass pill slides under the chosen tab.
+        void MovePill(bool animate)
+        {
+            double half = tabGrid.ActualWidth / 2;
+            if (half <= 0) return;
+            tabPill.Width = half;
+            double x = view == "epic" ? half : 0;
+            if (!animate || pillAt == null)
+            {
+                tabShift.BeginAnimation(TranslateTransform.XProperty, null);
+                tabShift.X = x;
+            }
+            else if (pillAt != view)
+            {
+                var slide = new DoubleAnimation(x, new Duration(TimeSpan.FromMilliseconds(240))) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } };
+                tabShift.BeginAnimation(TranslateTransform.XProperty, slide);
+            }
+            pillAt = view;
+        }
+
         // The progress to show: it never goes backwards while the same download is running.
         double ShownRatio(Progress progress)
         {
@@ -793,17 +857,50 @@ namespace NightShift
             return ratio;
         }
 
-        // Shows the active download in the ring and the queue below.
+        string TabNote(int count, Progress progress)
+        {
+            if (progress != null) return Pct(100 * ShownRatio(progress));
+            return count > 0 ? count.ToString() : "";
+        }
+
+        void UpdateTabs(SteamData data)
+        {
+            bool both = data.HasSteam && data.HasEpic;
+            storeTabs.Visibility = both ? Visibility.Visible : Visibility.Collapsed;
+            int steamCount = data.Pending.Count(a => a.Store == "steam");
+            int epicCount = data.Pending.Count(a => a.Store == "epic");
+
+            if (!both) view = data.HasEpic && !data.HasSteam ? "epic" : "steam";
+            else if (!viewChosen)
+            {
+                // Follow the download that is actually running until the user picks a tab.
+                if (data.SteamProgress != null) view = "steam";
+                else if (data.EpicProgress != null) view = "epic";
+                else view = steamCount > 0 || epicCount == 0 ? "steam" : "epic";
+            }
+
+            settingTabs = true;
+            SetTab(tabSteam, "Steam", TabNote(steamCount, data.SteamProgress), view == "steam", data.SteamProgress != null);
+            SetTab(tabEpic, "Epic", TabNote(epicCount, data.EpicProgress), view == "epic", data.EpicProgress != null);
+            tabSteam.IsChecked = view == "steam";
+            tabEpic.IsChecked = view == "epic";
+            settingTabs = false;
+            MovePill(true);
+        }
+        // Shows the chosen store: its active download in the ring and its queue below.
         void ShowDownload(SteamData data)
         {
             lastData = data;
             // The "never goes backwards" memory only applies to a download that is still running;
             // the same game downloaded again later must start from its own progress.
-            string liveId = data.Progress != null ? data.Progress.Id : null;
+            var live = new HashSet<string>();
+            if (data.SteamProgress != null) live.Add(data.SteamProgress.Id);
+            if (data.EpicProgress != null) live.Add(data.EpicProgress.Id);
             foreach (string key in shown.Keys.ToList())
-                if (key != liveId) shown.Remove(key);
-            List<SteamApp> pending = data.Pending;
-            Progress progress = data.Progress;
+                if (!live.Contains(key)) shown.Remove(key);
+            UpdateTabs(data);
+            List<SteamApp> pending = data.Pending.Where(a => a.Store == view).ToList();
+            Progress progress = view == "epic" ? data.EpicProgress : data.SteamProgress;
             sizeLine.Visibility = Visibility.Collapsed;
             double ratio = 0;
             if (progress != null)
@@ -1028,8 +1125,9 @@ namespace NightShift
                 // A new download during the countdown cancels it.
                 if (deadline != null) { deadline = null; warn.Hide(); }
                 // Downloads that sit still because the launcher itself is closed would wait forever.
-                bool steamStuck = !IsRunning("steam");
-                SetStatus(steamStuck ? T.Get("steamClosed") : "", steamStuck ? Tiffany : Soft);
+                bool steamStuck = data.Pending.Any(a => a.Store == "steam") && !IsRunning("steam");
+                bool epicStuck = data.Pending.Any(a => a.Store == "epic") && !IsRunning("EpicGamesLauncher");
+                SetStatus(steamStuck ? T.Get("steamClosed") : epicStuck ? T.Get("epicClosed") : "", steamStuck || epicStuck ? Tiffany : Soft);
                 return;
             }
 

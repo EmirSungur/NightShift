@@ -1,4 +1,4 @@
-// All texts shown in the app, in four languages. Order of each entry: tr, en, de, ru.
+﻿// All texts shown in the app, in four languages. Order of each entry: tr, en, de, ru.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -52,6 +52,7 @@ namespace NightShift
             { "minimize", new[] { "Simge durumuna küçült", "Minimize", "Minimieren", "Свернуть" } },
             { "woke", new[] { "Bilgisayar uyandı, geri sayım yeniden başlıyor.", "The PC woke up, the countdown is starting over.", "Der PC ist aufgewacht, der Countdown beginnt neu.", "Компьютер проснулся, отсчёт начнётся заново." } },
             { "steamClosed", new[] { "Steam kapalı, indirme duruyor.", "Steam is closed, the download is stopped.", "Steam ist geschlossen, der Download steht.", "Steam закрыт, загрузка остановлена." } },
+            { "epicClosed", new[] { "Epic Games kapalı, indirme duruyor.", "Epic Games is closed, the download is stopped.", "Epic Games ist geschlossen, der Download steht.", "Epic Games закрыт, загрузка остановлена." } },
             { "confirmExit", new[] { "İndirmeler hâlâ izleniyor. Çıkarsanız indirme bitince bilgisayara hiçbir şey yapılmaz. Yine de çıkılsın mı?", "Downloads are still being watched. If you quit, nothing will happen to the PC when they finish. Quit anyway?", "Die Downloads werden noch überwacht. Wenn Sie beenden, passiert nach dem Ende nichts mit dem PC. Trotzdem beenden?", "Загрузки ещё отслеживаются. Если выйти, по их завершении с компьютером ничего не произойдёт. Всё равно выйти?" } },
             { "powerFailed", new[] { "Kapatma komutu çalışmadı. Lütfen bilgisayarı elle kapatın.", "The shutdown command failed. Please shut the PC down yourself.", "Der Befehl ist fehlgeschlagen. Bitte fahren Sie den PC selbst herunter.", "Команда не сработала. Пожалуйста, выключите компьютер вручную." } },
             { "latest", new[] { "En geç saat", "Latest time", "Spätestens", "Не позже" } },

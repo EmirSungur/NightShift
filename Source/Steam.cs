@@ -1,4 +1,4 @@
-// Reads Steam's local files: library folders, app manifests and the content log.
+﻿// Reads Steam's local files: library folders, app manifests and the content log.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -13,6 +13,7 @@ namespace NightShift
     sealed class SteamApp
     {
         public string Id;
+        public string Store = "steam";
         public string Name;
         public bool Installed;
         public bool Pending;
@@ -36,14 +37,25 @@ namespace NightShift
     {
         public List<SteamApp> Apps = new List<SteamApp>();
         public List<SteamApp> Pending = new List<SteamApp>();
-        // The active download, if any
-        public Progress Progress;
+        // The active download of each store, if any
+        public Progress SteamProgress;
+        public Progress EpicProgress;
+        // Which launchers are installed
+        public bool HasSteam;
+        public bool HasEpic;
     }
 
     static class Steam
     {
         // Overridable so tests can point at a fake Steam folder.
         public static string PathOverride = null;
+
+        public static bool Installed()
+        {
+            if (PathOverride != null) return true;
+            using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam"))
+                return key != null && key.GetValue("SteamPath") is string;
+        }
 
         static string SteamPath()
         {
@@ -231,16 +243,32 @@ namespace NightShift
             return new Progress { Phase = phase, Id = active.Id, Name = active.Name, Ratio = done / active.Total, Total = active.Total, Paused = paused };
         }
 
-        // A Steam that cannot be read makes the whole read fail: a failed read must never
-        // look like "nothing left to download".
+        // Reads every supported launcher. A launcher that is installed but cannot be read makes
+        // the whole read fail: a failed read must never look like "nothing left to download".
         public static SteamData Read()
         {
             var data = new SteamData();
-            List<SteamApp> apps = ReadApps();
-            List<SteamApp> pending = apps.Where(a => a.Pending).ToList();
-            data.Apps.AddRange(apps);
-            data.Pending.AddRange(pending);
-            data.Progress = ReadProgress(pending);
+
+            if (Installed())
+            {
+                data.HasSteam = true;
+                List<SteamApp> steamApps = ReadApps();
+                List<SteamApp> steamPending = steamApps.Where(a => a.Pending).ToList();
+                data.Apps.AddRange(steamApps);
+                data.Pending.AddRange(steamPending);
+                data.SteamProgress = ReadProgress(steamPending);
+            }
+            if (Epic.Present())
+            {
+                data.HasEpic = true;
+                Progress epicProgress;
+                List<SteamApp> epicApps = Epic.Read(out epicProgress);
+                data.Apps.AddRange(epicApps);
+                data.Pending.AddRange(epicApps.Where(a => a.Pending));
+                data.EpicProgress = epicProgress;
+            }
+            if (!data.HasSteam && !data.HasEpic) throw new InvalidOperationException("No supported launcher found");
             return data;
-        }    }
+        }
+    }
 }

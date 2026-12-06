@@ -1,4 +1,4 @@
-# Compiles the C# sources into a single NightShift.exe and points the desktop shortcut at it.
+﻿# Compiles the C# sources into a single NightShift.exe and points the desktop shortcut at it.
 # -Out and -Extra are for test builds: they write elsewhere and skip the shortcut.
 param([string]$Out, [string[]]$Extra = @())
 
@@ -14,7 +14,7 @@ $options = @(
     "/reference:$net\WPF\WindowsBase.dll", "/reference:$net\System.Xaml.dll",
     "/reference:$net\System.Windows.Forms.dll"
 )
-& "$net\csc.exe" @options @Extra "$PSScriptRoot\NightShift.cs" "$PSScriptRoot\Steam.cs" "$PSScriptRoot\Strings.cs" "$PSScriptRoot\AssemblyInfo.cs"
+& "$net\csc.exe" @options @Extra "$PSScriptRoot\NightShift.cs" "$PSScriptRoot\Steam.cs" "$PSScriptRoot\Epic.cs" "$PSScriptRoot\Strings.cs" "$PSScriptRoot\AssemblyInfo.cs"
 if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
 
 if (-not $Out) {
