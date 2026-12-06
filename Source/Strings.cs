@@ -50,6 +50,7 @@ namespace NightShift
             { "nowSleep", new[] { "Şimdi uykuya al", "Sleep now", "Jetzt Energie sparen", "Перейти в сон сейчас" } },
             { "close", new[] { "Kapat", "Close", "Schließen", "Закрыть" } },
             { "minimize", new[] { "Simge durumuna küçült", "Minimize", "Minimieren", "Свернуть" } },
+            { "woke", new[] { "Bilgisayar uyandı, geri sayım yeniden başlıyor.", "The PC woke up, the countdown is starting over.", "Der PC ist aufgewacht, der Countdown beginnt neu.", "Компьютер проснулся, отсчёт начнётся заново." } },
             { "language", new[] { "Dil", "Language", "Sprache", "Язык" } }
         };
 
