@@ -125,6 +125,7 @@ namespace NightShift
         int clear;
         int tick;
         DateTime? deadline;
+        DateTime? lastTick;
         readonly Dictionary<string, double> shown = new Dictionary<string, double>();
         string queueKey;
         bool exiting;
@@ -818,9 +819,28 @@ namespace NightShift
             UpdateView(null);
         }
 
+        // The timer ticks once a second. A much longer gap (or the clock going backwards) means
+        // the PC was asleep, the clock was changed or the app froze. Acting on a stale deadline
+        // would shut the PC down without a warning, so the countdown starts over instead.
+        bool ClockJumped()
+        {
+            DateTime now = DateTime.Now;
+            bool jumped = lastTick != null && (now - lastTick.Value > TimeSpan.FromSeconds(5) || now < lastTick.Value);
+            lastTick = now;
+            return jumped;
+        }
+
         void Tick()
         {
             Animate(!Hidden());
+            if (ClockJumped() && deadline != null)
+            {
+                deadline = null;
+                warn.Hide();
+                clear = 0;
+                SetStatus(T.Get("woke"), Soft);
+                return;
+            }
             if (deadline != null && UpdateClock() == 0)
             {
                 FinalAction();
